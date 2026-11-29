@@ -22,7 +22,7 @@ def main():
         {
             "version": result["version"],
             "build_number": recipe["build"]["number"],
-            "mojo_requirement": "1.1.0",
+            "mojo_requirement": "1.2.0",
             "packages": {
                 package: {
                     "artifact": str(artifact.relative_to(BUILD)),

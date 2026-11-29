@@ -32,6 +32,39 @@ def main():
     )
     with tempfile.TemporaryDirectory(prefix="atomic-check-", dir=BUILD) as folder:
         work = Path(folder)
+        run(
+            [
+                MOJO,
+                "run",
+                "--Werror",
+                "-I",
+                ROOT / "src",
+                ROOT / "tests/binary_contracts.mojo",
+                work / "binary.ckpt",
+            ],
+            "binary-contracts",
+        )
+        assert (work / "binary.ckpt").read_bytes() == b"\x00\xff\x80\x03\x2a\x00"
+        assert not list(work.glob("binary.ckpt.tmp-*"))
+        negative = subprocess.run(
+            [
+                str(MOJO),
+                "build",
+                "--Werror",
+                "-I",
+                str(ROOT / "src"),
+                str(ROOT / "tests/reject_mapped_view_lifetime.mojo"),
+                "-o",
+                str(work / "must-not-build"),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert (
+            negative.returncode != 0
+            and "origin" in (negative.stdout + negative.stderr).lower()
+        )
         target = work / "checkpoint with spaces.txt"
 
         def command(mode, path=target, value=""):

@@ -94,7 +94,7 @@ def inspect(artifact, rattler, destination):
     ):
         raise ValueError("Unexpected package metadata")
     if (
-        "mojo-compiler ==1.1.0" not in metadata["depends"]
+        "mojo-compiler ==1.2.0" not in metadata["depends"]
         or metadata["license"] != "MIT"
     ):
         raise ValueError("Compiler or license metadata mismatch")

@@ -1,23 +1,70 @@
 {
-  "compiler": "1.1.0",
-  "api_version": "0.1",
+  "compiler": "1.2.0",
+  "api_version": "0.2",
   "exports": [
+    "AtomicWriter",
     "FileLock",
     "HeldFileLock",
     "LockError",
     "LockErrorKind",
     "LockMode",
+    "LockedReader",
+    "MappedFile",
     "ReadWriteLock",
     "ScopedFileLock",
     "atomic_write",
-    "locked_read"
+    "atomic_write_bytes",
+    "locked_read",
+    "locked_read_bytes"
   ],
   "declarations": {
+    "atomic.AtomicWriter": [
+      "struct AtomicWriter(Movable)"
+    ],
+    "atomic.AtomicWriter.__init__": [
+      "def __init__(out self, path: String, timeout: Float64 = 5) raises"
+    ],
+    "atomic.AtomicWriter.publish": [
+      "def publish( mut self, *, replace: Bool = True, durable: Bool = False ) raises"
+    ],
+    "atomic.AtomicWriter.write": [
+      "def write(mut self, bytes: ImmSpan[UInt8, _]) raises"
+    ],
+    "atomic.LockedReader": [
+      "struct LockedReader(Movable)"
+    ],
+    "atomic.LockedReader.__deinit__": [
+      "def __deinit__(deinit self)"
+    ],
+    "atomic.LockedReader.__init__": [
+      "def __init__(out self, path: String, timeout: Float64 = 5) raises"
+    ],
+    "atomic.LockedReader.read_into": [
+      "def read_into( mut self, destination: Span[mut=True, UInt8, _] ) raises -> Int"
+    ],
+    "atomic.MappedFile": [
+      "struct MappedFile(Movable)"
+    ],
+    "atomic.MappedFile.__deinit__": [
+      "def __deinit__(deinit self)"
+    ],
+    "atomic.MappedFile.__init__": [
+      "def __init__( out self, path: String, max_bytes: Int, timeout: Float64 = 5 ) raises"
+    ],
+    "atomic.MappedFile.view": [
+      "def view(self) -> ImmSpan[UInt8, origin_of(self)]"
+    ],
     "atomic.atomic_write": [
       "def atomic_write(path: String, content: String, timeout: Float64 = 5) raises"
     ],
+    "atomic.atomic_write_bytes": [
+      "def atomic_write_bytes( path: String, content: ImmSpan[UInt8, _], timeout: Float64 = 5, *, replace: Bool = True, durable: Bool = False, ) raises"
+    ],
     "atomic.locked_read": [
       "def locked_read( path: String, max_bytes: Int = 1048576, timeout: Float64 = 5 ) raises -> String"
+    ],
+    "atomic.locked_read_bytes": [
+      "def locked_read_bytes( path: String, max_bytes: Int = 1048576, timeout: Float64 = 5 ) raises -> List[UInt8]"
     ],
     "locking.FileLock": [
       "struct FileLock(Movable)"

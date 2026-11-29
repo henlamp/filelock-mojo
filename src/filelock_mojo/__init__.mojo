@@ -11,4 +11,12 @@ from .locking import (
     LockErrorKind,
 )
 from .readwrite import ReadWriteLock
-from .atomic import atomic_write, locked_read
+from .atomic import (
+    AtomicWriter,
+    LockedReader,
+    MappedFile,
+    atomic_write,
+    atomic_write_bytes,
+    locked_read,
+    locked_read_bytes,
+)

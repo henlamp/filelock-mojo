@@ -83,7 +83,7 @@ def main() raises:
             lock.acquire()
         except e:
             if "timeout" not in String(e):
-                raise e^
+                raise e
             print("TIMEOUT", perf_counter() - start)
             return
         raise Error("Contender unexpectedly acquired")

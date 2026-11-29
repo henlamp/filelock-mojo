@@ -1,5 +1,11 @@
 # filelock_mojo
 
+`AtomicWriter` owns the exclusive marker while streaming bytes; `publish` can
+refuse replacement and request parent-directory sync. Destruction discards an
+unpublished temporary. `LockedReader.read_into` reads into caller storage under
+a shared marker. `MappedFile.view()` borrows read-only bytes from its move-only
+owner. All writers must cooperate; external truncation invalidates a mapping.
+
 Shared/exclusive Unix process locks with a move-only owner and a borrowed context
 guard. The native implementation uses the system C ABI for `open`, `flock`,
 `close`, errno and process identity. Python filelock is a development interop
@@ -140,7 +146,7 @@ def main() raises:
         if error.kind == LockErrorKind.timeout:
             print("busy")
         else:
-            raise error^
+            raise error
     owner.release()
 ```
 

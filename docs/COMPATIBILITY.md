@@ -1,6 +1,6 @@
 # Compatibility
 
-The source API targets FileLock on Mojo 1.1.0, macOS ARM64
+The development source API targets FileLock on Mojo 1.2.0, macOS ARM64
 and Linux x86-64. The compiler version is an exact dependency. A `.mojoc`
 artifact belongs to the compiler that built it; another compiler needs a rebuild
 and its own acceptance run.
@@ -23,7 +23,9 @@ cancellation and fairness are outside this contract.
 
 Atomic text publication uses a unique private temporary and atomic rename
 under the destination marker lock. Shared reads enforce caller byte limits.
-Directory sync and power-loss durability are outside this API.
+Binary publication supports optional directory sync; hardware/filesystem durability
+is not guaranteed. Directory-sync errors are reported after publication. The
+read-only mapping requires a trusted local file and cooperating mutators.
 
 ## Compatibility
 
