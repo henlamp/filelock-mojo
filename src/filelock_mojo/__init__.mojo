@@ -9,6 +9,7 @@ from .locking import (
     LockMode,
     LockError,
     LockErrorKind,
+    region_lock,
 )
 from .readwrite import ReadWriteLock
 from .atomic import (

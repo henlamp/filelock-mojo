@@ -27,6 +27,12 @@ Binary publication supports optional directory sync; hardware/filesystem durabil
 is not guaranteed. Directory-sync errors are reported after publication. The
 read-only mapping requires a trusted local file and cooperating mutators.
 
+`region_lock` uses open-file-description locks rather than process-owned
+POSIX record locks. Overlapping ranges conflict according to their modes;
+disjoint ranges do not. A zero length extends to EOF. All peers must use the
+same marker inode and region-lock domain, not whole-file `flock`. Kernels or
+filesystems without OFD support fail explicitly.
+
 ## Compatibility
 
 Patch releases fix documented behavior without changing signatures, ownership,

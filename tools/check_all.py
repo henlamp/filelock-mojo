@@ -24,6 +24,7 @@ CHECKS = [
     "check_filelock.py",
     "check_atomic.py",
     "check_lock_soak.py",
+    "check_regions.py",
     "check_docs.py",
 ]
 

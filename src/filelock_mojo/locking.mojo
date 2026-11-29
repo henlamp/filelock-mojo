@@ -7,7 +7,7 @@ Every cooperating process must use the same stable lock inode. Do not unlink or
 replace a live lock file. One object belongs to one process and is not shared
 concurrently between threads. Use `with FileLock(path):` for a protected region.
 """
-from std.collections import Optional
+from std.collections import Array, Optional
 from std.ffi import c_int, external_call
 from std.io import Writer
 from std.math import isfinite
@@ -63,6 +63,7 @@ struct LockErrorKind(Equatable, ImplicitlyCopyable):
     comptime invalid_mode = Self(7)
     comptime mode_conflict = Self(8)
     comptime invalid_guard_state = Self(9)
+    comptime invalid_range = Self(10)
 
 
 @fieldwise_init
@@ -94,6 +95,8 @@ struct LockError(ImplicitlyCopyable, Writable):
             label = "cannot change a held lock mode"
         elif self.kind == .invalid_guard_state:
             label = "invalid guard state"
+        elif self.kind == .invalid_range:
+            label = "invalid byte range"
         writer.write("FileLock ", label, " (errno=", self.errno, ")")
 
 
@@ -132,6 +135,30 @@ def _open_flags() -> Int:
         return 0
 
 
+def _region_operation(
+    fd: c_int, start: Int, length: Int, mode: LockMode, unlock: Bool
+) -> c_int:
+    # Darwin and Linux expose different struct flock layouts. The supported
+    # 64-bit little-endian targets use off_t=int64 and pid_t=int32.
+    var record = Array[Int64, 4]()
+    comptime if CompilationTarget.is_macos():
+        var lock_type = 2 if unlock else (1 if mode == .shared else 3)
+        record[0] = Int64(start)
+        record[1] = Int64(length)
+        record[2] = Int64(lock_type) << 32
+        return external_call["fcntl", c_int, num_fixed_args=2](
+            fd, c_int(90), record.unsafe_ptr()
+        )
+    else:
+        var lock_type = 2 if unlock else (0 if mode == .shared else 1)
+        record[0] = Int64(lock_type)
+        record[1] = Int64(start)
+        record[2] = Int64(length)
+        return external_call["fcntl", c_int, num_fixed_args=2](
+            fd, c_int(37), record.unsafe_ptr()
+        )
+
+
 def _validate_time(timeout: Float64, poll_interval: Float64) raises LockError:
     if not isfinite(timeout) or (timeout < 0 and timeout != -1):
         raise LockError(.invalid_time, 0)
@@ -140,7 +167,7 @@ def _validate_time(timeout: Float64, poll_interval: Float64) raises LockError:
 
 
 struct FileLock(Movable):
-    """Own a recursive Unix flock in one process; scope it with hold()."""
+    """Own a recursive kernel lock in one process; scope it with hold()."""
 
     var _path: String
     var _fd: c_int
@@ -149,6 +176,9 @@ struct FileLock(Movable):
     var _timeout: Float64
     var _poll_interval: Float64
     var _mode: LockMode
+    var _region: Bool
+    var _start: Int
+    var _length: Int
 
     def __init__(
         out self,
@@ -178,6 +208,9 @@ struct FileLock(Movable):
         self._timeout = timeout
         self._poll_interval = poll_interval
         self._mode = mode
+        self._region = False
+        self._start = 0
+        self._length = 0
 
     def __init__(out self, *, deinit move: Self):
         self._path = move._path^
@@ -187,6 +220,9 @@ struct FileLock(Movable):
         self._timeout = move._timeout
         self._poll_interval = move._poll_interval
         self._mode = move._mode
+        self._region = move._region
+        self._start = move._start
+        self._length = move._length
 
     def __deinit__(deinit self):
         # Never issue LOCK_UN from a forked child's destructor: it can unlock
@@ -231,13 +267,23 @@ struct FileLock(Movable):
         )
         if fd < 0:
             raise LockError(.system, _errno())
-        var rc = external_call["flock", c_int](
-            fd, c_int(self._mode._code | _LOCK_NB)
-        )
+        var rc: c_int
+        if self._region:
+            rc = _region_operation(
+                fd, self._start, self._length, self._mode, False
+            )
+        else:
+            rc = external_call["flock", c_int](
+                fd, c_int(self._mode._code | _LOCK_NB)
+            )
         if rc != 0:
             var cause = _errno()
             _ = external_call["close", c_int](fd)
-            if cause == _EWOULDBLOCK or cause == _EINTR:
+            if (
+                cause == _EWOULDBLOCK
+                or cause == _EINTR
+                or (self._region and cause == 13)
+            ):
                 return False
             raise LockError(.system, cause)
         self._fd = fd
@@ -273,7 +319,14 @@ struct FileLock(Movable):
             self._depth -= 1
             return
         # Keep held state after failed unlock, so an explicit caller can retry.
-        if external_call["flock", c_int](self._fd, c_int(_LOCK_UN)) != 0:
+        var rc: c_int
+        if self._region:
+            rc = _region_operation(
+                self._fd, self._start, self._length, self._mode, True
+            )
+        else:
+            rc = external_call["flock", c_int](self._fd, c_int(_LOCK_UN))
+        if rc != 0:
             raise LockError(.system, _errno())
         var fd = self._fd
         self._fd = -1
@@ -322,6 +375,32 @@ struct FileLock(Movable):
 
     def __exit__(mut self) raises:
         self.release()
+
+
+def region_lock(
+    path: String,
+    start: Int,
+    length: Int,
+    *,
+    mode: LockMode = .exclusive,
+    timeout: Float64 = -1,
+    poll_interval: Float64 = 0.01,
+) raises LockError -> FileLock:
+    """Create an open-file-description lock for a byte interval on a marker.
+
+    All participants must use region_lock on the same inode; whole-file flock
+    is a different locking domain. A zero length extends to EOF. A kernel or
+    filesystem without OFD lock support raises a system error.
+    """
+    if start < 0 or length < 0 or start > 9223372036854775807 - length:
+        raise LockError(.invalid_range, 0)
+    var owner = FileLock(
+        path, mode=mode, timeout=timeout, poll_interval=poll_interval
+    )
+    owner._region = True
+    owner._start = start
+    owner._length = length
+    return owner^
 
 
 struct ScopedFileLock[origin: MutOrigin](Movable):

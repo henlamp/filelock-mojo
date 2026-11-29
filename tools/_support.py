@@ -45,6 +45,7 @@ def verification_manifest() -> list[dict]:
     for directory, pattern in [
         ("src", "*.mojo"),
         ("tests", "*.mojo"),
+        ("tests", "*.c"),
         ("examples", "*.mojo"),
         ("tests/api", "*.json"),
         ("tools", "*.py"),

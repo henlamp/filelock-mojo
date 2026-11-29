@@ -6,6 +6,10 @@ unpublished temporary. `LockedReader.read_into` reads into caller storage under
 a shared marker. `MappedFile.view()` borrows read-only bytes from its move-only
 owner. All writers must cooperate; external truncation invalidates a mapping.
 
+`region_lock(path, start, length, mode=...)` returns the same move-only owner
+and scoped guards as FileLock, using kernel OFD range locks. Use a dedicated
+stable marker inode for a range-lock domain; do not mix region and flock peers.
+
 Shared/exclusive Unix process locks with a move-only owner and a borrowed context
 guard. The native implementation uses the system C ABI for `open`, `flock`,
 `close`, errno and process identity. Python filelock is a development interop
