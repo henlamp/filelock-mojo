@@ -1,25 +1,57 @@
 # SPDX-FileCopyrightText: 2026 henlamp
 # SPDX-License-Identifier: MIT
 """Atomic publication and bounded reads under a stable process lock."""
-from std.collections import ImmSpan, List, Span
+from std.collections import Array, ImmSpan, List, Span
 from std.ffi import c_int, c_ssize_t, external_call
 from std.memory import Pointer
 from std.origin import MutUntrackedOrigin
 from std.sys import CompilationTarget
-from .locking import FileLock, _errno, _pid
+from .locking import (
+    FileLock,
+    _errno,
+    _pid,
+    _valid_path,
+    _O_CLOEXEC,
+    _O_NONBLOCK,
+    _EINTR,
+)
+
+
+def _validate_data_path(path: String) raises:
+    if not _valid_path(path):
+        raise Error("Atomic file path must not be empty or contain NUL")
 
 
 def _path_bytes(path: String) raises -> List[UInt8]:
-    if path.byte_length() == 0:
-        raise Error("Atomic file path must not be empty")
+    _validate_data_path(path)
     var data = List[UInt8](length=path.byte_length() + 1, fill=0)
     var i = 0
     for byte in path.bytes():
-        if byte == 0:
-            raise Error("Atomic file path must not contain NUL")
         data[i] = byte
         i += 1
     return data^
+
+
+def _require_regular(fd: c_int) raises:
+    # fstat operates on the opened descriptor, not a separately resolved path.
+    # The native C oracle checks the supported 64-bit stat layouts.
+    var record = Array[UInt64, 32](fill=0)
+    var rc: c_int
+    comptime if CompilationTarget.is_macos() and not CompilationTarget.is_arm():
+        rc = external_call["fstat$INODE64", c_int](fd, record.unsafe_ptr())
+    else:
+        rc = external_call["fstat", c_int](fd, record.unsafe_ptr())
+    if rc != 0:
+        raise Error(String("Cannot inspect opened file: errno=", _errno()))
+    var mode: UInt64
+    comptime if CompilationTarget.is_macos():
+        mode = (record[0] >> 32) & 0xFFFF
+    elif CompilationTarget.is_arm():
+        mode = record[2] & 0xFFFFFFFF
+    else:
+        mode = record[3] & 0xFFFFFFFF
+    if (mode & 0o170000) != 0o100000:
+        raise Error("Locked readers require a regular file")
 
 
 struct _Temporary(Movable):
@@ -45,7 +77,12 @@ struct _Temporary(Movable):
             )
             < 0
         ):
-            raise Error(String("Cannot set close-on-exec: errno=", _errno()))
+            var cause = _errno()
+            _ = external_call["close", c_int](self._fd)
+            self._fd = -1
+            if external_call["unlink", c_int](self._name.unsafe_ptr()) == 0:
+                self._created = False
+            raise Error(String("Cannot set close-on-exec: errno=", cause))
 
     def __deinit__(deinit self):
         if self._fd >= 0:
@@ -53,11 +90,14 @@ struct _Temporary(Movable):
         if self._created and self._owner == _pid():
             _ = external_call["unlink", c_int](self._name.unsafe_ptr())
 
-    def write(mut self, bytes: ImmSpan[UInt8, _]) raises:
+    def _check_open(self) raises:
         if self._fd < 0 or self._owner != _pid():
             raise Error(
                 "Atomic temporary is closed or belongs to another process"
             )
+
+    def write(mut self, bytes: ImmSpan[UInt8, _]) raises:
+        self._check_open()
         var offset = 0
         while offset < len(bytes):
             var count = external_call["write", c_ssize_t](
@@ -65,7 +105,7 @@ struct _Temporary(Movable):
                 bytes.unsafe_ptr().unsafe_offset(offset),
                 len(bytes) - offset,
             )
-            if count < 0 and _errno() == 4:
+            if count < 0 and _errno() == _EINTR:
                 continue
             if count <= 0:
                 var cause = _errno()
@@ -77,10 +117,7 @@ struct _Temporary(Movable):
             offset += Int(count)
 
     def publish(mut self, path: String, replace: Bool) raises:
-        if self._fd < 0 or self._owner != _pid():
-            raise Error(
-                "Atomic temporary is closed or belongs to another process"
-            )
+        self._check_open()
         if external_call["fsync", c_int](self._fd) != 0:
             raise Error(
                 String("Cannot sync atomic temporary: errno=", _errno())
@@ -119,9 +156,8 @@ def _sync_parent(path: String) raises:
         parent = _path_bytes(".")
     else:
         parent[max(1, slash)] = 0
-    comptime flags = 0x01000000 if CompilationTarget.is_macos() else 524288
     var fd = external_call["open", c_int, num_fixed_args=2](
-        parent.unsafe_ptr(), c_int(flags)
+        parent.unsafe_ptr(), c_int(_O_CLOEXEC)
     )
     if fd < 0:
         raise Error(
@@ -147,7 +183,7 @@ struct AtomicWriter(Movable):
 
     def __init__(out self, path: String, timeout: Float64 = 5) raises:
         """Acquire the exclusive marker and create a private temporary."""
-        _ = _path_bytes(path)
+        _validate_data_path(path)
         self._path = path
         self._lock = FileLock(String(path, ".lock"), timeout=timeout)
         self._lock.acquire()
@@ -195,32 +231,38 @@ struct LockedReader(Movable):
         )
         self._lock.acquire()
         self._owner = _pid()
-        comptime flags = 0x01000004 if CompilationTarget.is_macos() else (
-            524288 | 2048
-        )
         self._fd = external_call["open", c_int, num_fixed_args=2](
-            name.unsafe_ptr(), c_int(flags)
+            name.unsafe_ptr(), c_int(_O_CLOEXEC | _O_NONBLOCK)
         )
         if self._fd < 0:
             raise Error(String("Cannot open atomic file: errno=", _errno()))
+        try:
+            _require_regular(self._fd)
+        except e:
+            _ = external_call["close", c_int](self._fd)
+            self._fd = -1
+            raise e^
 
     def __deinit__(deinit self):
         if self._fd >= 0:
             _ = external_call["close", c_int](self._fd)
 
+    def _check_owner(self) raises:
+        if self._owner != _pid():
+            raise Error("Reader belongs to another process")
+
     def read_into(
         mut self, destination: Span[mut=True, UInt8, _]
     ) raises -> Int:
         """Read up to the span's length; zero indicates EOF or an empty span."""
-        if self._owner != _pid():
-            raise Error("Reader belongs to another process")
+        self._check_owner()
         if len(destination) == 0:
             return 0
         while True:
             var count = external_call["read", c_ssize_t](
                 self._fd, destination.unsafe_ptr(), len(destination)
             )
-            if count < 0 and _errno() == 4:
+            if count < 0 and _errno() == _EINTR:
                 continue
             if count < 0:
                 raise Error(String("Cannot read atomic file: errno=", _errno()))
@@ -237,10 +279,13 @@ def locked_read_bytes(
     var buffer = List[UInt8](length=min(max_bytes + 1, 65536), fill=0)
     var result = List[UInt8]()
     while True:
-        var count = reader.read_into(Span(buffer))
+        var remaining = max_bytes - len(result)
+        var count = reader.read_into(
+            Span(buffer)[: min(len(buffer), remaining + 1)]
+        )
         if count == 0:
             return result^
-        if count > max_bytes - len(result):
+        if count > remaining:
             raise Error("Atomic file exceeds read limit")
         for i in range(count):
             result.append(buffer[i])
@@ -299,8 +344,9 @@ struct MappedFile(Movable):
                 self._size,
             )
 
-    def view(self) -> ImmSpan[UInt8, origin_of(self)]:
+    def view(self) raises -> ImmSpan[UInt8, origin_of(self)]:
         """Borrow immutable bytes until the mapping is destroyed or moved."""
+        self._reader._check_owner()
         if not self._size:
             return ImmSpan[UInt8, origin_of(self)]()
         return ImmSpan(
@@ -329,12 +375,5 @@ def locked_read(
     Cooperating writers use atomic_write. A read beyond max_bytes fails; returned
     text owns its storage. Limits must be between zero and 64 MiB.
     """
-    _ = _path_bytes(path)
-    if max_bytes < 0 or max_bytes > 67108864:
-        raise Error("Atomic read limit must be between zero and 64 MiB")
-    with FileLock(String(path, ".lock"), mode=.shared, timeout=timeout):
-        with open(path, "r") as source:
-            var text = source.read(max_bytes + 1)
-            if text.byte_length() > max_bytes:
-                raise Error("Atomic file exceeds read limit")
-            return text^
+    var data = locked_read_bytes(path, max_bytes, timeout)
+    return String(from_utf8=ImmSpan(data))

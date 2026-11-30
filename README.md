@@ -28,12 +28,11 @@ def main() raises:
 
 Use a trusted local filesystem and the same stable lock file in every process.
 Do not unlink or replace the lock file, or share an owner across threads.
-Atomic writes preserve the old file on pre-publication failure. Development
-adds binary streaming, no-replace publication, optional directory sync and
-read-only mapped views. Windows and cross-host locking are unsupported.
+Atomic writes preserve the old file on pre-publication failure. Windows and
+cross-host locking are unsupported.
 
 Published 0.1.0 packages use Mojo 1.1.0 on macOS ARM64. Development 0.2.0 targets
-Mojo 1.2.0 and Linux x86-64 alongside macOS ARM64.
+Mojo 1.2.0 and Linux x86-64, adding binary streaming, mapped reads and range locks.
 
 [API](docs/libraries/filelock-mojo.md) · [Compatibility](docs/COMPATIBILITY.md) ·
 [Checks](docs/VALIDATION.md). Run `uv run python tools/check_all.py` to verify the checkout.

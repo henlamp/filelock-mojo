@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 henlamp
 # SPDX-License-Identifier: MIT
 
-"""Native kernel-backed inter-process locks for Mojo 1.1."""
+"""Native process locks and atomic file I/O."""
 from .locking import (
     FileLock,
     ScopedFileLock,

@@ -1,15 +1,5 @@
 # filelock_mojo
 
-`AtomicWriter` owns the exclusive marker while streaming bytes; `publish` can
-refuse replacement and request parent-directory sync. Destruction discards an
-unpublished temporary. `LockedReader.read_into` reads into caller storage under
-a shared marker. `MappedFile.view()` borrows read-only bytes from its move-only
-owner. All writers must cooperate; external truncation invalidates a mapping.
-
-`region_lock(path, start, length, mode=...)` returns the same move-only owner
-and scoped guards as FileLock, using kernel OFD range locks. Use a dedicated
-stable marker inode for a range-lock domain; do not mix region and flock peers.
-
 Shared/exclusive Unix process locks with a move-only owner and a borrowed context
 guard. The native implementation uses the system C ABI for `open`, `flock`,
 `close`, errno and process identity. Python filelock is a development interop
@@ -52,7 +42,8 @@ being destroyed while borrowed.
 - Scoped error/return/break/continue paths release the lock. Manual acquisition
   requires a later release; use a guard because Mojo can destroy a value after
   its last use before the end of the lexical scope.
-- Process termination releases native locks. Descriptors are close-on-exec.
+- Descriptors are close-on-exec. Process termination releases native locks once
+  the last inherited descriptor closes; normal owner cleanup unlocks explicitly.
   Inherited owner objects reject child-process acquisition/release after fork;
   child fallback cleanup closes its descriptor without unlocking the parent's
   shared open-file description. Create new owners after fork.
@@ -60,16 +51,14 @@ being destroyed while borrowed.
   preserved. Empty/NUL paths, invalid timing values and a final-component symlink
   are rejected. Parent directories must exist.
 
-Use a marker in a trusted directory and agree on one stable, separate inode
-across cooperating processes. Symlink rejection covers the final pathname
-component; it does not protect against replaced parent directories or markers. FIFO markers without peers must return or report the same unsupported
-operation as the host kernel, rather than wait for a reader or writer.
-Its existence does not mean the kernel lock is held. Never unlink or replace a
-live marker: another process could lock a different inode at the same pathname.
-One owner belongs to one process and is not shared concurrently across threads.
-Exclusion does not provide atomic file replacement or rollback.
+Use a stable marker inode in a trusted directory. Never replace or unlink it
+while in use. Symlink rejection covers only the final component; marker existence
+does not indicate ownership. Locks alone do not provide atomic publication.
 
-Constructors and direct acquisition/release APIs use Mojo 1.1 typed
+`region_lock(path, start, length, mode=...)` uses the same owner and guards with
+kernel OFD range locks. Use a separate marker; do not mix region and flock peers.
+
+Constructors and direct acquisition/release APIs use typed
 `LockError`. `LockErrorKind` distinguishes invalid path/time/mode, timeout,
 not-held, forked ownership, recursion limits, system errors and read/write
 mode conflicts. System errors retain the original native errno. Context
@@ -192,7 +181,14 @@ must not manually release levels belonging to its live guards. Mojo may destroy
 an unused value before the lexical scope ends; a with-block keeps the guard
 alive through protected work.
 
-## Atomic text checkpoints
+## Atomic checkpoints
+
+`AtomicWriter` streams bytes under an exclusive marker. `publish` supports
+no-replace and optional directory sync; dropping the owner discards unpublished
+data. `LockedReader.read_into` reads under a shared marker. `MappedFile.view()`
+borrows read-only bytes; external truncation invalidates mappings, and inherited
+views must not be used after fork. Readers reject non-regular data files using
+the opened descriptor; FIFO, directory and device paths are not snapshots.
 
 `atomic_write(path, content, timeout=5)` uses the stable marker `path + ".lock"`,
 an exclusive process lock and a unique private temporary in the same directory.

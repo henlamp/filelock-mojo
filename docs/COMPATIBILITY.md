@@ -15,17 +15,19 @@ condition and errno; context boundaries use Error as documented.
 
 A lock marker has a stable inode in a trusted directory. Do not unlink or replace
 it while clients may hold it. An owner belongs to one process and is not used
-concurrently across threads. New owners are required after fork. Native process
-termination releases the kernel lock; inherited child cleanup must not unlock
-its parent's open-file description. Filesystem calls and scheduling have no
+concurrently across threads. New owners are required after fork. Normal owner
+cleanup unlocks explicitly; abrupt termination releases a lock only once all
+inherited descriptors close. Child cleanup must not unlock the parent's lock.
+Filesystem calls and scheduling have no
 real-time deadline guarantee. Windows, leases, cross-host exclusion, async
 cancellation and fairness are outside this contract.
 
 Atomic text publication uses a unique private temporary and atomic rename
-under the destination marker lock. Shared reads enforce caller byte limits.
+under the destination marker lock. Readers require a regular file and enforce caller byte limits.
 Binary publication supports optional directory sync; hardware/filesystem durability
 is not guaranteed. Directory-sync errors are reported after publication. The
 read-only mapping requires a trusted local file and cooperating mutators.
+Acquire fresh mappings after fork; inherited mapping views are not valid for use.
 
 `region_lock` uses open-file-description locks rather than process-owned
 POSIX record locks. Overlapping ranges conflict according to their modes;

@@ -18,6 +18,8 @@ from std.time import perf_counter, sleep
 
 
 comptime _O_RDWR = 2
+comptime _O_CLOEXEC = 0x01000000 if CompilationTarget.is_macos() else 524288
+comptime _O_NONBLOCK = 4 if CompilationTarget.is_macos() else 2048
 comptime _LOCK_SH = 1
 comptime _LOCK_EX = 2
 comptime _LOCK_NB = 4
@@ -117,20 +119,25 @@ def _pid() -> Int:
     return Int(external_call["getpid", c_int]())
 
 
+def _valid_path(path: String) -> Bool:
+    if path.byte_length() == 0:
+        return False
+    for byte in path.bytes():
+        if byte == 0:
+            return False
+    return True
+
+
 def _open_flags() -> Int:
     comptime if CompilationTarget.is_macos():
         comptime o_creat = 0x200
-        comptime o_nonblock = 0x4
-        comptime o_cloexec = 0x01000000
         comptime o_nofollow = 0x100
-        return o_creat | o_nonblock | o_cloexec | o_nofollow
+        return o_creat | _O_NONBLOCK | _O_CLOEXEC | o_nofollow
     elif CompilationTarget.is_linux():
         comptime o_creat = 64
-        comptime o_nonblock = 2048
-        comptime o_cloexec = 524288
         # Linux ARM uses a different O_NOFOLLOW bit from x86-64.
         comptime o_nofollow = 32768 if CompilationTarget.is_arm() else 131072
-        return o_creat | o_nonblock | o_cloexec | o_nofollow
+        return o_creat | _O_NONBLOCK | _O_CLOEXEC | o_nofollow
     else:
         return 0
 
@@ -193,11 +200,8 @@ struct FileLock(Movable):
         comptime assert (
             CompilationTarget.is_macos() or CompilationTarget.is_linux()
         ), "FileLock supports macOS and Linux"
-        if path.byte_length() == 0:
+        if not _valid_path(path):
             raise LockError(.invalid_path, 0)
-        for byte in path.bytes():
-            if byte == 0:
-                raise LockError(.invalid_path, 0)
         if not mode._valid():
             raise LockError(.invalid_mode, 0)
         _validate_time(timeout, poll_interval)
@@ -225,10 +229,19 @@ struct FileLock(Movable):
         self._length = move._length
 
     def __deinit__(deinit self):
-        # Never issue LOCK_UN from a forked child's destructor: it can unlock
-        # the parent's shared open-file description. Closing only drops this fd.
+        # The owning process unlocks explicitly, even if a child inherited the fd.
+        # A forked child must only close its own descriptor.
         if self._fd >= 0:
+            if self._owner_pid == _pid() and self._depth > 0:
+                _ = self._unlock_native()
             _ = external_call["close", c_int](self._fd)
+
+    def _unlock_native(self) -> c_int:
+        if self._region:
+            return _region_operation(
+                self._fd, self._start, self._length, self._mode, True
+            )
+        return external_call["flock", c_int](self._fd, c_int(_LOCK_UN))
 
     def path(self) -> String:
         """Return the marker pathname; its inode must remain stable while held.
@@ -309,6 +322,8 @@ struct FileLock(Movable):
                     raise LockError(.timeout, 0)
                 delay = min(delay, remaining)
             sleep(delay)
+            if timeout > 0 and perf_counter() - start >= timeout:
+                raise LockError(.timeout, 0)
 
     def release(mut self) raises LockError:
         """Drop one recursion level; unlock and close when it reaches zero."""
@@ -319,14 +334,7 @@ struct FileLock(Movable):
             self._depth -= 1
             return
         # Keep held state after failed unlock, so an explicit caller can retry.
-        var rc: c_int
-        if self._region:
-            rc = _region_operation(
-                self._fd, self._start, self._length, self._mode, True
-            )
-        else:
-            rc = external_call["flock", c_int](self._fd, c_int(_LOCK_UN))
-        if rc != 0:
+        if self._unlock_native() != 0:
             raise LockError(.system, _errno())
         var fd = self._fd
         self._fd = -1

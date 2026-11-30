@@ -32,6 +32,10 @@ def main():
     )
     with tempfile.TemporaryDirectory(prefix="atomic-check-", dir=BUILD) as folder:
         work = Path(folder)
+        fifo = work / "data.fifo"
+        os.mkfifo(fifo)
+        directory = work / "directory"
+        directory.mkdir()
         run(
             [
                 MOJO,
@@ -41,6 +45,8 @@ def main():
                 ROOT / "src",
                 ROOT / "tests/binary_contracts.mojo",
                 work / "binary.ckpt",
+                fifo,
+                directory,
             ],
             "binary-contracts",
         )
@@ -93,8 +99,6 @@ def main():
         invoke("read", value="1", success=False)
         invoke("read", value="-1", success=False)
         invoke("write", path="", value="bad", success=False)
-        directory = work / "directory"
-        directory.mkdir()
         invoke("write", path=directory, value="never published", success=False)
         assert not list(work.glob("*.tmp-*"))
 
@@ -148,6 +152,7 @@ def main():
             "stable_marker_inode": True,
             "failed_rename_cleanup": True,
             "bounded_utf8_reads": True,
+            "nonregular_read_rejection": True,
             "private_permissions": True,
             "durability": "file synced; directory/power-loss durability not promised",
         }

@@ -2,7 +2,7 @@
 from std.sys import argv
 from std.time import sleep, perf_counter
 from std.ffi import external_call, c_int, c_char
-from std.collections import Optional
+from std.collections import Array, Optional
 from std.memory import Pointer
 from std.origin import ImmUntrackedOrigin
 from std.os.path import exists
@@ -164,6 +164,38 @@ def main() raises:
         if rival.try_acquire():
             raise Error("child cleanup unlocked parent")
         lock.release()
+        # The parent can destroy its owner while a child still holds an inherited fd.
+        var held = FileLock(path)
+        held.acquire()
+        var ends = Array[c_int, 2]()
+        if external_call["pipe", c_int](ends.unsafe_ptr()) != 0:
+            raise Error("pipe failed")
+        var inheritor = external_call["fork", c_int]()
+        if inheritor < 0:
+            _ = external_call["close", c_int](ends[0])
+            _ = external_call["close", c_int](ends[1])
+            raise Error("fork failed")
+        if inheritor == 0:
+            _ = external_call["close", c_int](ends[1])
+            var byte: UInt8 = 0
+            # Hold the inherited descriptor until the parent completes its check.
+            _ = external_call["read", Int](ends[0], Pointer(to=byte), Int(1))
+            (held^).__deinit__()
+            _ = external_call["close", c_int](ends[0])
+            external_call["_exit", NoneType](c_int(0))
+            return
+        _ = external_call["close", c_int](ends[0])
+        (held^).__deinit__()
+        var acquired = rival.try_acquire()
+        if acquired:
+            rival.release()
+        _ = external_call["close", c_int](ends[1])
+        status = -1
+        waited = external_call["waitpid", c_int](
+            inheritor, Pointer(to=status), c_int(0)
+        )
+        if waited != inheritor or status != 0 or not acquired:
+            raise Error("parent cleanup did not unlock inherited descriptor")
         print("FORK_OWNER_PRESERVED")
     else:
         raise Error("Unknown worker mode")
