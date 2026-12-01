@@ -7,7 +7,7 @@ Every cooperating process must use the same stable lock inode. Do not unlink or
 replace a live lock file. One object belongs to one process and is not shared
 concurrently between threads. Use `with FileLock(path):` for a protected region.
 """
-from std.collections import Array, Optional
+from std.collections import Array, ImmSpan, List, Optional
 from std.ffi import c_int, external_call
 from std.io import Writer
 from std.math import isfinite
@@ -128,6 +128,34 @@ def _valid_path(path: String) -> Bool:
     return True
 
 
+def _absolute_path(path: String) raises LockError -> String:
+    """Anchor relative paths at construction without resolving symlinks."""
+    if not _valid_path(path):
+        raise LockError(.invalid_path, 0)
+    if path.as_bytes()[0] == 47:
+        return path
+    var size = 256
+    while size <= 1048576:
+        var buffer = List[UInt8](length=size, fill=0)
+        var result = external_call["getcwd", Pointer[UInt8, MutUntrackedOrigin]](
+            buffer.unsafe_ptr(), size
+        )
+        if Int(result) != 0:
+            var count = 0
+            while count < size and buffer[count] != 0:
+                count += 1
+            try:
+                var cwd = String(from_utf8=ImmSpan(buffer)[:count])
+                return String(cwd, "/", path)
+            except:
+                raise LockError(.invalid_path, 0)
+        var cause = _errno()
+        if cause != 34: # ERANGE
+            raise LockError(.system, cause)
+        size *= 2
+    raise LockError(.system, 34)
+
+
 def _open_flags() -> Int:
     comptime if CompilationTarget.is_macos():
         comptime o_creat = 0x200
@@ -177,6 +205,7 @@ struct FileLock(Movable):
     """Own a recursive kernel lock in one process; scope it with hold()."""
 
     var _path: String
+    var _resolved_path: String
     var _fd: c_int
     var _depth: Int
     var _owner_pid: Int
@@ -206,6 +235,7 @@ struct FileLock(Movable):
             raise LockError(.invalid_mode, 0)
         _validate_time(timeout, poll_interval)
         self._path = path
+        self._resolved_path = _absolute_path(path)
         self._fd = -1
         self._depth = 0
         self._owner_pid = _pid()
@@ -218,6 +248,7 @@ struct FileLock(Movable):
 
     def __init__(out self, *, deinit move: Self):
         self._path = move._path^
+        self._resolved_path = move._resolved_path^
         self._fd = move._fd
         self._depth = move._depth
         self._owner_pid = move._owner_pid
@@ -276,10 +307,13 @@ struct FileLock(Movable):
         if self._mode == .exclusive:
             flags |= _O_RDWR
         var fd = external_call["open", c_int, num_fixed_args=2](
-            self._path.as_c_string_span(), c_int(flags), c_int(0o600)
+            self._resolved_path.as_c_string_span(), c_int(flags), c_int(0o600)
         )
         if fd < 0:
-            raise LockError(.system, _errno())
+            var cause = _errno()
+            if cause == _EINTR:
+                return False
+            raise LockError(.system, cause)
         var rc: c_int
         if self._region:
             rc = _region_operation(

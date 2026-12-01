@@ -6,7 +6,6 @@ import hashlib
 import json
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,10 +13,7 @@ BUILD = ROOT / ".build"
 FIXTURES = BUILD / "fixtures"
 PACKAGES = BUILD / "packages"
 MOJO = Path(sys.executable).parent / "mojo"
-PACKAGE_CONFIG = tomllib.loads((ROOT / "packages.toml").read_text())
-CATALOG = PACKAGE_CONFIG["packages"]
-RELEASE_NAMES = tuple(PACKAGE_CONFIG["release"]["packages"])
-PACKAGE_NAMES = tuple(CATALOG)
+PACKAGE_NAME = "filelock_mojo"
 
 
 def source_manifest(package: str, *, root: Path = ROOT) -> list[dict]:
@@ -49,8 +45,6 @@ def verification_manifest() -> list[dict]:
         ("examples", "*.mojo"),
         ("tests/api", "*.json"),
         ("tools", "*.py"),
-        ("integrations", "*.mojo"),
-        ("integrations", "*.ts"),
         ("docs/libraries", "*.md"),
     ]:
         paths.update((ROOT / directory).rglob(pattern))
@@ -58,25 +52,18 @@ def verification_manifest() -> list[dict]:
         ROOT / name
         for name in [
             "pyproject.toml",
-            "packages.toml",
             "uv.lock",
             ".python-version",
             "THIRD_PARTY_NOTICES.md",
             "README.md",
             "docs/COMPATIBILITY.md",
             "LICENSE",
+            "UPSTREAM_LICENSE",
         ]
     )
     paths.update((ROOT / ".github/workflows").glob("*.yml"))
     paths.update(p for p in (ROOT / "conda.recipe").rglob("*") if p.is_file())
-    paths.update(
-        ROOT / item["license_file"]
-        for item in CATALOG.values()
-        if "license_file" in item
-    )
-    paths.update((ROOT / "docs/upstream-licenses").glob("*"))
-    for package in CATALOG:
-        paths.update((ROOT / "src" / package).glob("*LICENSE*"))
+    paths.update((ROOT / "src" / PACKAGE_NAME).glob("*LICENSE*"))
     return [
         {
             "path": str(p.relative_to(ROOT)),

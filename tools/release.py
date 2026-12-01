@@ -52,7 +52,16 @@ def check_tag(tag):
     return recipe
 
 
-def checked_artifact(tag=None):
+def validate_request(tag, ref, publish):
+    if not tag or not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+        raise ValueError("An exact version tag is required")
+    if publish not in {"true", "false"}:
+        raise ValueError("Publishing must be explicitly enabled or disabled")
+    if publish == "true" and ref != "refs/tags/" + tag:
+        raise ValueError("Publishing requires the matching version-tag workflow ref")
+
+
+def checked_artifact(tag=None, *, require_installed=False):
     recipe = check_tag(tag) if tag else spec()
     report = json.loads((OUTPUT / "release.json").read_text())
     if (
@@ -61,7 +70,8 @@ def checked_artifact(tag=None):
     ):
         raise ValueError("Package source or recipe differs from this checkout")
     name = report["artifact"]
-    if Path(name).name != name or not name.endswith(".conda"):
+    expected_name = f"{recipe['package']['name']}-{recipe['package']['version']}-{recipe['build']['string']}.conda"
+    if Path(name).name != name or name != expected_name:
         raise ValueError("Invalid package filename")
     subdir = report["subdir"]
     if subdir != native_subdir():
@@ -77,6 +87,25 @@ def checked_artifact(tag=None):
         or report["version"] != recipe["package"]["version"]
     ):
         raise ValueError("Package name or version mismatch")
+    if any(
+        report.get(key) != value
+        for key, value in (
+            ("installed_tests", "passed"),
+            ("privacy_scan", "passed"),
+            ("licenses", "unchanged"),
+        )
+    ):
+        raise ValueError("Package checks did not pass")
+    if require_installed:
+        installed = json.loads((OUTPUT / "installed.json").read_text())
+        if (
+            installed.get("status") != "passed"
+            or installed.get("fresh_environment") is not True
+            or installed.get("sha256") != report["sha256"]
+            or installed.get("source_commit") != report["source_commit"]
+            or installed.get("recipe_sha256") != report["recipe_sha256"]
+        ):
+            raise ValueError("Missing or stale fresh installed consumer evidence")
     return artifact, report
 
 
@@ -87,10 +116,16 @@ def inspect(artifact, rattler, destination):
     )
     metadata = json.loads((destination / "info/index.json").read_text())
     recipe = spec()
-    if (metadata["name"], metadata["version"], metadata["subdir"]) != (
+    if (
+        metadata["name"],
+        metadata["version"],
+        metadata["subdir"],
+        metadata["build"],
+    ) != (
         recipe["package"]["name"],
         recipe["package"]["version"],
         native_subdir(),
+        recipe["build"]["string"],
     ):
         raise ValueError("Unexpected package metadata")
     if (
@@ -195,6 +230,7 @@ def build(rattler="rattler-build", tag=None):
 
 def installed(channel, pixi="pixi", tag=None):
     _, report = checked_artifact(tag)
+    (OUTPUT / "installed.json").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="mojo-consumer-", dir="/tmp") as directory:
         project = Path(directory)
         commands = [
@@ -245,7 +281,14 @@ def installed(channel, pixi="pixi", tag=None):
             )
     (OUTPUT / "installed.json").write_text(
         json.dumps(
-            {"status": "passed", "channel": channel, "sha256": report["sha256"]},
+            {
+                "status": "passed",
+                "channel": channel,
+                "sha256": report["sha256"],
+                "source_commit": report["source_commit"],
+                "recipe_sha256": report["recipe_sha256"],
+                "fresh_environment": True,
+            },
             indent=2,
         )
         + "\n"
@@ -255,7 +298,12 @@ def installed(channel, pixi="pixi", tag=None):
 def community(destination, commit=None, build_number=0):
     if build_number < 0:
         raise ValueError("Community build number must be nonnegative")
-    commit = commit or head()
+    if run(["git", "status", "--porcelain"], cwd=ROOT):
+        raise ValueError("Community recipe requires clean committed sources")
+    current = head()
+    commit = commit or current
+    if commit != current:
+        raise ValueError("Community source must identify the checked-out recipe")
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError("Community source needs an immutable commit SHA")
     recipe = spec()
@@ -274,7 +322,8 @@ def community(destination, commit=None, build_number=0):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "command", choices=["build", "verify", "publish", "installed", "community"]
+        "command",
+        choices=["request", "build", "verify", "publish", "installed", "community"],
     )
     parser.add_argument("--tag")
     parser.add_argument("--rattler-build", default="rattler-build")
@@ -283,7 +332,13 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--build-number", type=int, default=0)
     args = parser.parse_args()
-    if args.command == "build":
+    if args.command == "request":
+        validate_request(
+            args.tag,
+            os.environ.get("GITHUB_REF", ""),
+            os.environ.get("REQUEST_PUBLISH", ""),
+        )
+    elif args.command == "build":
         artifact, _ = build(args.rattler_build, args.tag)
         print(artifact)
     elif args.command == "community":
@@ -295,10 +350,16 @@ def main():
             parser.error("installed requires --channel")
         installed(args.channel, args.pixi, args.tag)
     else:
-        artifact, report = checked_artifact(args.tag)
+        artifact, report = checked_artifact(args.tag, require_installed=True)
         if args.command == "publish":
+            validate_request(
+                args.tag,
+                os.environ.get("GITHUB_REF", ""),
+                os.environ.get("REQUEST_PUBLISH", ""),
+            )
             if (
                 args.tag is None
+                or os.environ.get("REQUEST_PUBLISH") != "true"
                 or os.environ.get("GITHUB_REPOSITORY") != "henlamp/" + report["name"]
             ):
                 raise ValueError(

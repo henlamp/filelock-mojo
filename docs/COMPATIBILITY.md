@@ -18,8 +18,9 @@ it while clients may hold it. An owner belongs to one process and is not used
 concurrently across threads. New owners are required after fork. Normal owner
 cleanup unlocks explicitly; abrupt termination releases a lock only once all
 inherited descriptors close. Child cleanup must not unlock the parent's lock.
-Filesystem calls and scheduling have no
-real-time deadline guarantee. Windows, leases, cross-host exclusion, async
+Relative paths are anchored to the working directory at owner construction.
+Filesystem calls and scheduling have no real-time deadline guarantee. Windows,
+leases, cross-host exclusion, async
 cancellation and fairness are outside this contract.
 
 Atomic text publication uses a unique private temporary and atomic rename
@@ -37,12 +38,9 @@ filesystems without OFD support fail explicitly.
 
 ## Compatibility
 
-Patch releases fix documented behavior without changing signatures, ownership,
-error categories or accepted inputs. Minor releases add compatible public APIs;
-during 0.x development, breaking changes require a new minor version and
-migration instructions. Within 0.1.x, the reviewed contract remains compatible.
-Security fixes may require a compatibility change; publish its impact and migration instructions. Undocumented
-implementation details and internal symbols carry no compatibility promise.
+Patch releases preserve the documented API, ownership and error contracts.
+Breaking changes in 0.x require a new minor version and migration instructions.
+Internal symbols are not public API.
 
 `tests/api` records public declarations and exports. `check_api.py` rejects drift;
 baseline changes require a compatibility review.

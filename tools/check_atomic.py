@@ -52,6 +52,25 @@ def main():
         )
         assert (work / "binary.ckpt").read_bytes() == b"\x00\xff\x80\x03\x2a\x00"
         assert not list(work.glob("binary.ckpt.tmp-*"))
+        a, b = work / "cwd-a", work / "cwd-b"
+        a.mkdir()
+        b.mkdir()
+        run(
+            [
+                MOJO,
+                "run",
+                "--Werror",
+                "-I",
+                ROOT / "src",
+                ROOT / "tests/path_contracts.mojo",
+                a,
+                b,
+            ],
+            "path-contracts",
+        )
+        assert (a / "value.txt").read_text() == "sample"
+        assert (a / "marker.lock").is_file() and not list(b.iterdir())
+        assert not list(a.glob("*.tmp-*")) and not (a / "discard.txt").exists()
         negative = subprocess.run(
             [
                 str(MOJO),

@@ -1,13 +1,9 @@
 # filelock-mojo
 
-[![CodeQL](https://github.com/henlamp/filelock-mojo/actions/workflows/codeql.yml/badge.svg)](https://github.com/henlamp/filelock-mojo/actions/workflows/codeql.yml)
-
-Shared/exclusive Unix process locks, atomic UTF-8 writes and bounded locked reads
-in native Mojo. Owners are move-only; guards borrow them.
+Unix file locks, atomic writes and bounded reads for Mojo. Supports shared and
+exclusive locks, binary streaming, mapped reads and byte-range locks.
 
 ## Install
-
-With [Pixi](https://pixi.sh):
 
 ```sh
 pixi init my-project
@@ -16,7 +12,9 @@ pixi workspace channel add https://repo.prefix.dev/modular-community https://con
 pixi add filelock-mojo
 ```
 
-Save as `example.mojo`, then run `pixi run mojo run example.mojo`:
+## Example
+
+Save as `example.mojo`:
 
 ```mojo
 from filelock_mojo import atomic_write, locked_read
@@ -26,16 +24,17 @@ def main() raises:
     print(locked_read("checkpoint.txt", max_bytes=4096))
 ```
 
-Use a trusted local filesystem and the same stable lock file in every process.
-Do not unlink or replace the lock file, or share an owner across threads.
-Atomic writes preserve the old file on pre-publication failure. Windows and
-cross-host locking are unsupported.
+```sh
+pixi run mojo run example.mojo
+```
 
-Published 0.1.0 packages use Mojo 1.1.0 on macOS ARM64. Development 0.2.0 targets
-Mojo 1.2.0 and Linux x86-64, adding binary streaming, mapped reads and range locks.
+Use the same lock marker in every cooperating process. Never unlink or replace
+an active marker, or share an owner across threads. Locks are intended for
+trusted local filesystems, not Windows or distributed locking.
+
+Version 0.2.0 targets Mojo 1.2.0 on macOS ARM64 and Linux x86-64.
 
 [API](docs/libraries/filelock-mojo.md) · [Compatibility](docs/COMPATIBILITY.md) ·
-[Checks](docs/VALIDATION.md). Run `uv run python tools/check_all.py` to verify the checkout.
+[Tests](docs/VALIDATION.md).
 
-[MIT](LICENSE). Inspired by Python filelock; see [notices](THIRD_PARTY_NOTICES.md)
-and its unchanged [license](UPSTREAM_LICENSE).
+[MIT](LICENSE). Inspired by Python filelock; see [third-party notices](THIRD_PARTY_NOTICES.md).

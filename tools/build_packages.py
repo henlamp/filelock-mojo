@@ -7,7 +7,7 @@ import hashlib
 from _support import (
     BUILD,
     MOJO,
-    PACKAGE_NAMES,
+    PACKAGE_NAME,
     PACKAGES,
     ROOT,
     run,
@@ -20,18 +20,18 @@ from _support import (
 def main():
     PACKAGES.mkdir(parents=True, exist_ok=True)
     report = {"mojo": run([MOJO, "--version"], "packages-version"), "packages": {}}
-    for name in PACKAGE_NAMES:
-        output = PACKAGES / (name + ".mojoc")
-        run(
-            [MOJO, "precompile", "--Werror", ROOT / "src" / name, "-o", output],
-            name + "-precompile",
-        )
-        report["packages"][name] = {
-            "source_sha256": source_hash(name),
-            "files": source_manifest(name),
-            "package_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
-        }
-        print(f"{name}: built", flush=True)
+    name = PACKAGE_NAME
+    output = PACKAGES / (name + ".mojoc")
+    run(
+        [MOJO, "precompile", "--Werror", ROOT / "src" / name, "-o", output],
+        name + "-precompile",
+    )
+    report["packages"][name] = {
+        "source_sha256": source_hash(name),
+        "files": source_manifest(name),
+        "package_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+    }
+    print(f"{name}: built", flush=True)
     write_report(BUILD / "packages/manifest.json", report)
 
 

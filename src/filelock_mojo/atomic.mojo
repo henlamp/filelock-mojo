@@ -11,6 +11,7 @@ from .locking import (
     _errno,
     _pid,
     _valid_path,
+    _absolute_path,
     _O_CLOEXEC,
     _O_NONBLOCK,
     _EINTR,
@@ -65,24 +66,12 @@ struct _Temporary(Movable):
         self._fd = -1
         self._created = False
         self._owner = _pid()
-        self._fd = external_call["mkstemp", c_int](self._name.unsafe_ptr())
+        self._fd = external_call["mkostemp", c_int](self._name.unsafe_ptr(), c_int(_O_CLOEXEC))
         if self._fd < 0:
             raise Error(
                 String("Cannot create atomic temporary: errno=", _errno())
             )
         self._created = True
-        if (
-            external_call["fcntl", c_int, num_fixed_args=2](
-                self._fd, c_int(2), c_int(1)
-            )
-            < 0
-        ):
-            var cause = _errno()
-            _ = external_call["close", c_int](self._fd)
-            self._fd = -1
-            if external_call["unlink", c_int](self._name.unsafe_ptr()) == 0:
-                self._created = False
-            raise Error(String("Cannot set close-on-exec: errno=", cause))
 
     def __deinit__(deinit self):
         if self._fd >= 0:
@@ -184,10 +173,10 @@ struct AtomicWriter(Movable):
     def __init__(out self, path: String, timeout: Float64 = 5) raises:
         """Acquire the exclusive marker and create a private temporary."""
         _validate_data_path(path)
-        self._path = path
-        self._lock = FileLock(String(path, ".lock"), timeout=timeout)
+        self._path = _absolute_path(path)
+        self._lock = FileLock(String(self._path, ".lock"), timeout=timeout)
         self._lock.acquire()
-        self._temporary = _Temporary(path)
+        self._temporary = _Temporary(self._path)
 
     def write(mut self, bytes: ImmSpan[UInt8, _]) raises:
         """Append bytes, handling partial writes and interrupted syscalls."""
@@ -225,9 +214,10 @@ struct LockedReader(Movable):
 
     def __init__(out self, path: String, timeout: Float64 = 5) raises:
         """Acquire the shared marker and open the local data file."""
-        var name = _path_bytes(path)
+        var anchored = _absolute_path(path)
+        var name = _path_bytes(anchored)
         self._lock = FileLock(
-            String(path, ".lock"), mode=.shared, timeout=timeout
+            String(anchored, ".lock"), mode=.shared, timeout=timeout
         )
         self._lock.acquire()
         self._owner = _pid()

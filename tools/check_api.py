@@ -6,7 +6,7 @@ import argparse
 import json
 import re
 
-from _support import RELEASE_NAMES, ROOT, source_hash, write_report
+from _support import PACKAGE_NAME, ROOT, source_hash, write_report
 
 MAGIC = {
     "__init__",
@@ -96,33 +96,33 @@ def main():
     )
     args = parser.parse_args()
     checks = {}
-    for package in RELEASE_NAMES:
-        actual = snapshot(package)
-        path = ROOT / "tests/api" / (package + ".json")
-        if args.record:
-            path.parent.mkdir(exist_ok=True)
-            write_report(path, actual)
-        expected = json.loads(path.read_text())
-        if actual != expected:
-            changed = sorted(
-                set(actual["declarations"]) ^ set(expected["declarations"])
-                | {
-                    key
-                    for key in actual["declarations"].keys()
-                    & expected["declarations"].keys()
-                    if actual["declarations"][key] != expected["declarations"][key]
-                }
-            )
-            raise RuntimeError(
-                f"Reviewed API differs for {package}: {changed}; review the compatibility impact before updating the baseline"
-            )
-        checks[package] = {
-            "status": "passed",
-            "public_exports": len(actual["exports"]),
-            "public_declarations": len(actual["declarations"]),
-            "source_sha256": source_hash(package),
-        }
-        print(f"{package}: reviewed declarations and exports match")
+    package = PACKAGE_NAME
+    actual = snapshot(package)
+    path = ROOT / "tests/api" / (package + ".json")
+    if args.record:
+        path.parent.mkdir(exist_ok=True)
+        write_report(path, actual)
+    expected = json.loads(path.read_text())
+    if actual != expected:
+        changed = sorted(
+            set(actual["declarations"]) ^ set(expected["declarations"])
+            | {
+                key
+                for key in actual["declarations"].keys()
+                & expected["declarations"].keys()
+                if actual["declarations"][key] != expected["declarations"][key]
+            }
+        )
+        raise RuntimeError(
+            f"Reviewed API differs for {package}: {changed}; review the compatibility impact before updating the baseline"
+        )
+    checks[package] = {
+        "status": "passed",
+        "public_exports": len(actual["exports"]),
+        "public_declarations": len(actual["declarations"]),
+        "source_sha256": source_hash(package),
+    }
+    print(f"{package}: reviewed declarations and exports match")
     write_report(ROOT / "tests/api-verification.json", checks)
 
 
