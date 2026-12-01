@@ -8,7 +8,16 @@ import re
 import tempfile
 from pathlib import Path
 
-from _support import BUILD, MOJO, PACKAGE_NAME, ROOT, run, source_hash, write_report
+from _support import (
+    BUILD,
+    MOJO,
+    PACKAGE_NAME,
+    REPORTS,
+    ROOT,
+    run,
+    source_hash,
+    write_report,
+)
 
 
 def functions(declarations, label: str, lines: list[str]) -> int:
@@ -97,7 +106,7 @@ def main():
         f"{package}: {count} API declarations documented; {len(examples)} example(s) executed",
         flush=True,
     )
-    write_report(ROOT / "tests/documentation-verification.json", results)
+    write_report(REPORTS / "documentation-verification.json", results)
 
 
 if __name__ == "__main__":

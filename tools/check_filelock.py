@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import importlib.metadata
 import json
@@ -11,34 +10,30 @@ import platform
 import resource
 import signal
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
 
-from _support import source_hash
+from _support import (
+    BUILD,
+    MOJO,
+    PACKAGES,
+    REPORTS,
+    ROOT,
+    build_test,
+    reject,
+    source_hash,
+    write_report,
+)
+from _support import run as checked_run
 from filelock import FileLock, Timeout
 
-ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / ".build"
-PACKAGES = BUILD / "packages"
-MOJO = Path(sys.executable).parent / "mojo"
 WORKER = BUILD / "filelock-worker"
 LIVE: list[subprocess.Popen] = []
 
 
 def run(args, label, timeout=20):
-    result = subprocess.run(
-        [str(x) for x in args],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
-    (BUILD / (label + ".log")).write_text(result.stdout + result.stderr)
-    if result.returncode:
-        raise RuntimeError(f"{label} failed: " + (result.stdout + result.stderr)[:4000])
-    return result.stdout.strip()
+    return checked_run(args, label, timeout=timeout)
 
 
 def start(mode, lock, *args):
@@ -93,27 +88,16 @@ def main():
         "checks": {},
     }
     checks = report["checks"]
-    for source, binary in (
-        ("filelock_worker", "filelock-worker"),
-        ("filelock_contracts", "filelock-contracts"),
-        ("readwrite_contracts", "readwrite-contracts"),
-        ("held_guard_contracts", "held-guard-contracts"),
-        ("process_contracts", "process-contracts"),
+    for folder, source, binary in (
+        ("integration", "filelock_worker", "filelock-worker"),
+        ("unit", "filelock_contracts", "filelock-contracts"),
+        ("unit", "readwrite_contracts", "readwrite-contracts"),
+        ("unit", "held_guard_contracts", "held-guard-contracts"),
+        ("integration", "process_contracts", "process-contracts"),
+        ("integration", "exclusion_contracts", "exclusion-contracts"),
+        ("integration", "system_contracts", "system-contracts"),
     ):
-        run(
-            [
-                MOJO,
-                "build",
-                "--Werror",
-                "-I",
-                ROOT / "src",
-                ROOT / "tests" / (source + ".mojo"),
-                "-o",
-                BUILD / binary,
-            ],
-            binary + "-build",
-            120,
-        )
+        build_test(f"{folder}/{source}.mojo", BUILD / binary)
     try:
         with tempfile.TemporaryDirectory(prefix="filelock-mojo-") as tmp:
             folder = Path(tmp)
@@ -130,76 +114,16 @@ def main():
                 [BUILD / "held-guard-contracts", folder / "held-guard.lock"],
                 "held-guard-contracts",
             )
-            rw_readers = []
-            for i in range(2):
-                marker = folder / f"rw-reader-{i}.ready"
-                reader = start("rw_read_hold", lock, marker)
-                rw_readers.append(reader)
-                ready(reader, marker)
-            assert finish(start("rw_read_try", lock)) == "SHARED_ACQUIRED"
-            assert finish(start("rw_write_try", lock)) == "BLOCKED"
-            kill(rw_readers[0])
-            assert finish(start("rw_write_try", lock)) == "BLOCKED"
-            kill(rw_readers[1])
-            assert finish(start("rw_write_try", lock)) == "ACQUIRED"
-            marker = folder / "rw-writer.ready"
-            writer = start("rw_write_hold", lock, marker)
-            ready(writer, marker)
-            assert finish(start("rw_read_try", lock)) == "SHARED_BLOCKED"
-            assert finish(start("rw_write_try", lock)) == "BLOCKED"
-            kill(writer)
+            run(
+                [BUILD / "exclusion-contracts", WORKER, folder, lock],
+                "native-exclusion",
+            )
             checks["readwrite_native_process_exclusion"] = "passed"
-            readers = []
-            for i in range(2):
-                marker = folder / f"reader-{i}.ready"
-                reader = start("shared_hold", lock, marker)
-                readers.append(reader)
-                ready(reader, marker)
-            assert finish(start("shared_try", lock)) == "SHARED_ACQUIRED"
-            assert finish(start("try", lock)) == "BLOCKED"
-            kill(readers[0])
-            assert finish(start("try", lock)) == "BLOCKED"
-            kill(readers[1])
-            assert finish(start("try", lock)) == "ACQUIRED"
-            exclusive_marker = folder / "exclusive.ready"
-            exclusive = start("hold", lock, exclusive_marker)
-            ready(exclusive, exclusive_marker)
-            assert finish(start("shared_try", lock)) == "SHARED_BLOCKED"
-            kill(exclusive)
             checks["shared_readers_exclude_writers"] = "passed"
             checks["exclusive_writer_excludes_readers"] = "passed"
-            readonly = folder / "read-only-marker.lock"
-            readonly.write_text("retain")
-            readonly.chmod(0o400)
-            assert finish(start("shared_try", readonly)) == "SHARED_ACQUIRED"
-            assert readonly.read_text() == "retain"
-            checks["shared_read_only_marker"] = "passed"
-            fifo = folder / "fifo-marker.lock"
-            os.mkfifo(fifo, 0o600)
-            fifo_results = {}
-            for mode, flags, operation, message in (
-                ("shared_try", os.O_RDONLY, fcntl.LOCK_SH, "SHARED_ACQUIRED"),
-                ("try", os.O_RDWR, fcntl.LOCK_EX, "ACQUIRED"),
-            ):
-                fd = os.open(fifo, flags | os.O_NONBLOCK)
-                expected_errno = None
-                try:
-                    fcntl.flock(fd, operation | fcntl.LOCK_NB)
-                except OSError as error:
-                    expected_errno = error.errno
-                finally:
-                    os.close(fd)
-                worker = start(mode, fifo)
-                stdout, stderr = worker.communicate(timeout=3)
-                if expected_errno is None:
-                    assert worker.returncode == 0 and stdout.strip() == message
-                    fifo_results[mode] = "acquired"
-                else:
-                    assert worker.returncode != 0 and (
-                        f"errno={expected_errno}" in stderr
-                    ), (stdout, stderr)
-                    fifo_results[mode] = {"kernel_errno": expected_errno}
-            checks["fifo_open_without_peer"] = fifo_results
+            checks.update(
+                json.loads(run([BUILD / "system-contracts", folder], "native-system"))
+            )
             marker = folder / "held.ready"
             with FileLock(lock, timeout=0):
                 assert finish(start("try", lock)) == "BLOCKED"
@@ -283,46 +207,6 @@ def main():
                 "observed_lost_update": lost,
             }
 
-            # Preserve the inode and bytes; native code never removes/truncates its marker.
-            persistent = folder / "persistent.lock"
-            persistent.write_text("keep these bytes")
-            inode = persistent.stat().st_ino
-            assert finish(start("try", persistent)) == "ACQUIRED"
-            assert (
-                persistent.read_text() == "keep these bytes"
-                and persistent.stat().st_ino == inode
-            )
-            checks["persistent_marker_identity_and_contents"] = "passed"
-            fresh = folder / "private-mode.lock"
-            assert finish(start("try", fresh)) == "ACQUIRED"
-            assert fresh.stat().st_mode & 0o777 == 0o600
-            checks["private_creation_mode"] = "0600"
-            symlink = folder / "symlink.lock"
-            symlink.symlink_to(persistent)
-            result = subprocess.run(
-                [str(WORKER), "try", str(symlink)],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-            assert (
-                result.returncode != 0
-                and "FileLock system" in result.stderr + result.stdout
-            )
-            assert persistent.read_text() == "keep these bytes"
-            checks["symlink_final_component_rejection"] = "passed"
-            missing = folder / "missing" / "lock"
-            result = subprocess.run(
-                [str(WORKER), "try", str(missing)],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-            assert result.returncode != 0 and "errno=2" in result.stderr + result.stdout
-            checks["filesystem_error_is_not_contention"] = "passed"
-
             # Exec closes the descriptor even though the replacement process lives on.
             marker = folder / "exec.ready"
             holder = start("exec", lock, marker)
@@ -379,25 +263,7 @@ def main():
             ("reject_held_guard_lifetime.mojo", "origin"),
             ("reject_readwrite_guard_lifetime.mojo", "origin"),
         ]:
-            result = subprocess.run(
-                [
-                    str(MOJO),
-                    "build",
-                    "--Werror",
-                    "-I",
-                    str(ROOT / "src"),
-                    str(ROOT / "tests" / fixture),
-                    "-o",
-                    str(BUILD / "must-not-build"),
-                ],
-                capture_output=True,
-                text=True,
-                timeout=60,
-                check=False,
-            )
-            log = result.stdout + result.stderr
-            (BUILD / (fixture + ".log")).write_text(log)
-            assert result.returncode != 0 and expected in log.lower(), log[:4000]
+            reject(fixture, expected, timeout=60)
         checks["copy_and_guard_lifetime_compile_rejections"] = "passed"
         report["source_sha256"] = source_hash("filelock_mojo")
         report["test_harness_sha256"] = hashlib.sha256(
@@ -405,12 +271,10 @@ def main():
         ).hexdigest()
         report["test_source_sha256"] = hashlib.sha256(
             b"".join(
-                path.read_bytes() for path in sorted((ROOT / "tests").glob("*.mojo"))
+                path.read_bytes() for path in sorted((ROOT / "tests").rglob("*.mojo"))
             )
         ).hexdigest()
-        (ROOT / "tests/filelock-verification.json").write_text(
-            json.dumps(report, indent=2) + "\n"
-        )
+        write_report(REPORTS / "filelock-verification.json", report)
         print(json.dumps(report, indent=2))
     finally:
         for p in LIVE:

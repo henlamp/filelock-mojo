@@ -5,7 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from _support import BUILD, MOJO, ROOT, run
+from _support import BUILD, ROOT, build_test, run
 
 
 def main():
@@ -23,25 +23,13 @@ def main():
                 "-Wall",
                 "-Wextra",
                 "-Werror",
-                ROOT / "tests/region_oracle.c",
+                ROOT / "tests/reference/region_oracle.c",
                 "-o",
                 oracle,
             ],
             "region-abi",
         )
-        run(
-            [
-                MOJO,
-                "build",
-                "--Werror",
-                "-I",
-                ROOT / "src",
-                ROOT / "tests/region_contracts.mojo",
-                "-o",
-                worker,
-            ],
-            "region-build",
-        )
+        build_test("integration/region_contracts.mojo", worker)
         run([worker, marker], "region-owners")
         with subprocess.Popen([oracle, marker, ready], stdin=subprocess.PIPE) as holder:
             try:

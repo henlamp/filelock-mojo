@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / ".build"
+REPORTS = BUILD / "reports"
 FIXTURES = BUILD / "fixtures"
 PACKAGES = BUILD / "packages"
 MOJO = Path(sys.executable).parent / "mojo"
@@ -103,7 +106,10 @@ def run(command, label: str, *, timeout: int = 600, cwd: Path = ROOT) -> str:
     return result.stdout.strip()
 
 
-def reject(fixture: str, expected: str) -> None:
+def reject(fixture: str, expected: str, *, timeout: int = 120) -> None:
+    source = ROOT / "tests/compile_fail" / fixture
+    if not source.is_file():
+        raise FileNotFoundError(source)
     result = subprocess.run(
         [
             str(MOJO),
@@ -111,24 +117,52 @@ def reject(fixture: str, expected: str) -> None:
             "--Werror",
             "-I",
             str(ROOT / "src"),
-            str(ROOT / "tests" / fixture),
+            str(source),
             "-o",
             str(BUILD / "must-not-build"),
         ],
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=timeout,
         check=False,
     )
     diagnostic = result.stdout + result.stderr
     (BUILD / (fixture + ".log")).write_text(diagnostic)
-    if result.returncode == 0 or expected not in diagnostic:
+    messages = "\n".join(re.findall(r": (?:error|note): ([^\n]+)", diagnostic))
+    if result.returncode == 0 or expected.lower() not in messages.lower():
         raise RuntimeError(
             f"Expected rejection missing for {fixture}\n" + diagnostic[:5000]
         )
 
 
+def build_test(source: str, binary: Path, *, timeout: int = 120) -> Path:
+    run(
+        [
+            MOJO,
+            "build",
+            "--Werror",
+            "-I",
+            ROOT / "src",
+            ROOT / "tests" / source,
+            "-o",
+            binary,
+        ],
+        binary.name + "-build",
+        timeout=timeout,
+    )
+    return binary
+
+
 def write_report(path: Path, report: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(report, indent=2) + "\n")
     temporary.replace(path)
+
+
+def archive_reports(*paths: Path) -> None:
+    existing = [path for path in paths if path.is_file()]
+    if existing:
+        archive = Path(tempfile.mkdtemp(prefix="previous-", dir=REPORTS))
+        for path in existing:
+            path.replace(archive / path.name)

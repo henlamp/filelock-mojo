@@ -11,7 +11,9 @@ import time
 from _support import (
     MOJO,
     PACKAGE_NAME,
+    REPORTS,
     ROOT,
+    archive_reports,
     run,
     source_hash,
     source_manifest,
@@ -38,37 +40,23 @@ def main():
         raise ValueError("Report label must be alphanumeric")
     started = time.perf_counter()
     verified_inputs = verification_manifest()
-    run([sys.executable, "-m", "ruff", "check", ROOT / "tools"], "lint")
-    run(
-        [sys.executable, "-m", "ruff", "format", "--check", ROOT / "tools"],
-        "python-format",
-    )
-    results = {}
-    for script in CHECKS:
-        print(f"Running {script}", flush=True)
-        stamp = time.perf_counter()
-        output = run(
-            [sys.executable, ROOT / "tools" / script],
-            args.report + "-" + script,
-            timeout=1800,
-        )
-        results[script] = {
-            "status": "passed",
-            "seconds": time.perf_counter() - stamp,
-            "stdout_sha256": hashlib.sha256(output.encode()).hexdigest(),
-        }
-        print(output, flush=True)
-    if verification_manifest() != verified_inputs:
-        raise RuntimeError(
-            "Source, tests or configuration changed while checks were running"
-        )
+    commands = {
+        "lint": [sys.executable, "-m", "ruff", "check", ROOT / "tools"],
+        "python-format": [
+            sys.executable,
+            "-m",
+            "ruff",
+            "format",
+            "--check",
+            ROOT / "tools",
+        ],
+        **{script: [sys.executable, ROOT / "tools" / script] for script in CHECKS},
+    }
     report = {
-        "status": "passed",
+        "status": "running",
         "platform": platform.platform(),
         "machine": platform.machine(),
-        "mojo": run([MOJO, "--version"], "all-version"),
-        "checks": results,
-        "seconds": time.perf_counter() - started,
+        "checks": {},
         "verified_inputs": verified_inputs,
         "packages": {
             PACKAGE_NAME: {
@@ -77,8 +65,38 @@ def main():
             }
         },
     }
-    destination = ROOT / "tests" / ("acceptance-" + args.report + ".json")
-    write_report(destination, report)
+    destination = REPORTS / ("acceptance-" + args.report + ".json")
+    archive_reports(destination)
+    try:
+        write_report(destination, report)
+        report["mojo"] = run([MOJO, "--version"], "all-version")
+        for name, command in commands.items():
+            print(f"Running {name}", flush=True)
+            stamp = time.perf_counter()
+            report["checks"][name] = {"status": "running"}
+            write_report(destination, report)
+            output = run(command, args.report + "-" + name, timeout=1800)
+            report["checks"][name] = {
+                "status": "passed",
+                "seconds": time.perf_counter() - stamp,
+                "stdout_sha256": hashlib.sha256(output.encode()).hexdigest(),
+            }
+            print(output, flush=True)
+        if verification_manifest() != verified_inputs:
+            raise RuntimeError(
+                "Source, tests or configuration changed while checks were running"
+            )
+        report["status"] = "passed"
+    except Exception as error:
+        report["status"] = "failed"
+        report["error"] = str(error)
+        for result in report["checks"].values():
+            if result["status"] == "running":
+                result["status"] = "failed"
+        raise
+    finally:
+        report["seconds"] = time.perf_counter() - started
+        write_report(destination, report)
     print(f"Acceptance report: {destination}", flush=True)
 
 

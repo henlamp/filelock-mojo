@@ -8,4 +8,7 @@ cover their recorded sources and fresh Pixi consumers. Development source
 Checks exercise contention, Python parity, fork/exec, atomic writes, mapped
 reads, killed writers and native C range-lock interoperability.
 Executable examples and installed consumers are checked separately.
+Native contracts live in `tests/unit`, process tests in `tests/integration`,
+the C oracle in `tests/reference` and negative compiler cases in `tests/compile_fail`.
+Reports are generated in `.build/reports`; failed stages remain visible.
 Exact source identities, compiler versions and reports: [CI artifacts](https://github.com/henlamp/filelock-mojo/actions/workflows/checks.yml).

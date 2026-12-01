@@ -6,7 +6,7 @@ import argparse
 import json
 import re
 
-from _support import PACKAGE_NAME, ROOT, source_hash, write_report
+from _support import PACKAGE_NAME, REPORTS, ROOT, source_hash, write_report
 
 MAGIC = {
     "__init__",
@@ -123,7 +123,7 @@ def main():
         "source_sha256": source_hash(package),
     }
     print(f"{package}: reviewed declarations and exports match")
-    write_report(ROOT / "tests/api-verification.json", checks)
+    write_report(REPORTS / "api-verification.json", checks)
 
 
 if __name__ == "__main__":

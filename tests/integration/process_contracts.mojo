@@ -44,9 +44,9 @@ struct Workers(Movable):
             external_call["_exit", NoneType](c_int(127))
         self.children.append(Process(child_pid=Int(pid)))
 
-    def join(mut self) raises:
+    def join(mut self, timeout: Float64 = 20) raises:
         for i in range(len(self.children)):
-            var deadline = perf_counter() + 20
+            var deadline = perf_counter() + timeout
             var status = self.children[i].poll()
             while not status.has_exited():
                 if perf_counter() > deadline:
@@ -66,6 +66,13 @@ struct Workers(Movable):
                 raise Error("Native worker did not become ready")
             sleep(0.005)
 
+    def stop(mut self, index: Int) raises:
+        assert_true(self.children[index].kill(), "holder was not alive")
+        var status = self.children[index].wait()
+        assert_true(
+            Bool(status.term_signal), "holder did not terminate by signal"
+        )
+
 
 def write(path: String, text: String) raises:
     with open(path, "w") as output:
@@ -77,15 +84,10 @@ def read(path: String) raises -> Int:
         return Int(input.read())
 
 
-def main() raises:
-    var args = argv()
-    assert_equal(len(args), 6, "WORKER DIRECTORY LOCK ROUNDS WORKERS")
-    var executable = args[1]
-    var root = args[2]
-    var rounds = Int(args[4])
-    var count = Int(args[5])
+def counter(
+    executable: String, root: String, lock: String, rounds: Int, count: Int
+) raises:
     assert_true(rounds > 0 and count > 0)
-    var lock = args[3]
     var data = root + "/native-counter.txt"
     write(data, "0")
     for _ in range(rounds):
@@ -118,3 +120,9 @@ def main() raises:
         rounds * count,
         ',"unlocked_negative_control":1}',
     )
+
+
+def main() raises:
+    var args = argv()
+    assert_equal(len(args), 6, "WORKER DIRECTORY LOCK ROUNDS WORKERS")
+    counter(args[1], args[2], args[3], Int(args[4]), Int(args[5]))

@@ -36,8 +36,7 @@ jobs:
         with:
           name: acceptance-${{ matrix.os }}
           path: |
-            tests/acceptance-ci.json
-            tests/*verification.json
+            .build/reports/*.json
             .build/packages/manifest.json
             .build/distributions/**
             .build/docs/**
