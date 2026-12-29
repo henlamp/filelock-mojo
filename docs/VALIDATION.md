@@ -1,8 +1,8 @@
 # Validation
 
-Run `uv run python tools/check_all.py` with Mojo 1.2.0 on each target platform.
+Run `uv run python tools/check_all.py` with Mojo 1.3.0 on each target platform.
 The [earlier macOS/Linux checks](https://github.com/henlamp/filelock-mojo/actions/runs/38909416942)
-cover their recorded sources and fresh Pixi consumers. Development source
+cover their recorded sources and fresh Pixi consumers. Earlier development source
 `b95088f` passed both native platforms with Mojo 1.2.0, including fresh packages.
 
 Checks exercise contention, Python parity, fork/exec, atomic writes, mapped

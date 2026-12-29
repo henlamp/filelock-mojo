@@ -137,10 +137,10 @@ def _absolute_path(path: String) raises LockError -> String:
     var size = 256
     while size <= 1048576:
         var buffer = List[UInt8](length=size, fill=0)
-        var result = external_call["getcwd", Pointer[UInt8, MutUntrackedOrigin]](
+        var result = external_call["getcwd", Int](
             buffer.unsafe_ptr(), size
         )
-        if Int(result) != 0:
+        if result != 0:
             var count = 0
             while count < size and buffer[count] != 0:
                 count += 1

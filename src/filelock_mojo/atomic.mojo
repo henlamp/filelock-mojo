@@ -311,7 +311,7 @@ struct MappedFile(Movable):
             )
         if end == 0:
             return
-        var pointer = external_call["mmap", Pointer[UInt8, MutUntrackedOrigin]](
+        var address = external_call["mmap", Int](
             Int(0),
             Int(end),
             c_int(1),
@@ -319,9 +319,9 @@ struct MappedFile(Movable):
             self._reader._fd,
             Int64(0),
         )
-        if Int(pointer) == -1:
+        if address == -1 or address == 0:
             raise Error(String("Cannot map file: errno=", _errno()))
-        self._address = Int(pointer)
+        self._address = address
         self._size = Int(end)
 
     def __deinit__(deinit self):

@@ -47,20 +47,20 @@ def main() raises:
                 continue
             break
     assert_true(not owner.is_locked())
-    var guard = owner.acquire_guard()
-    guard.__enter__()
+    var hold = owner.acquire_guard()
+    hold.__enter__()
     var rejected = False
     try:
-        guard.__enter__()
+        hold.__enter__()
     except:
         rejected = True
     assert_true(rejected)
     assert_equal(owner.lock_count(), 1)
-    guard.__exit__()
-    assert_true(not guard.is_active())
+    hold.__exit__()
+    assert_true(not hold.is_active())
     rejected = False
     try:
-        guard.release()
+        hold.release()
     except e:
         rejected = e.kind == .invalid_guard_state
     assert_true(rejected)
@@ -80,7 +80,7 @@ def main() raises:
         assert_true(rw.is_read_locked())
         rejected = False
         try:
-            var forbidden = rw.try_write()
+            _ = rw.try_write()
         except e:
             rejected = e.kind == .mode_conflict
         assert_true(rejected and rw.is_read_locked())
@@ -92,7 +92,7 @@ def main() raises:
     var nonexistent = FileLock(path + "/missing", timeout=0)
     rejected = False
     try:
-        var failure = nonexistent.try_hold()
+        _ = nonexistent.try_hold()
     except e:
         rejected = e.kind == .system and e.errno != 0
     assert_true(rejected)

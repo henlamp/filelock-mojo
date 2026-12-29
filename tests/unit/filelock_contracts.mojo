@@ -65,15 +65,15 @@ def main() raises:
     assert_true(try_acquire(rival))
     rival.release()
 
-    var guard = moved.hold(timeout=0)
-    guard.__enter__()
+    var hold = moved.hold(timeout=0)
+    hold.__enter__()
     rejected = False
     try:
-        guard.__enter__()
+        hold.__enter__()
     except e:
         rejected = "entered twice" in String(e)
     assert_true(rejected)
-    guard.__exit__()
+    hold.__exit__()
     assert_true(not moved.is_locked())
 
     assert_true(try_acquire(moved))
@@ -105,14 +105,14 @@ def main() raises:
     ]:
         rejected = False
         try:
-            var invalid = FileLock(path, poll_interval=bad)
+            _ = FileLock(path, poll_interval=bad)
         except e:
             rejected = "invalid timeout" in String(e)
         assert_true(rejected)
     for bad in [String(""), String("part\0hidden")]:
         rejected = False
         try:
-            var invalid = FileLock(bad)
+            _ = FileLock(bad)
         except e:
             rejected = "invalid path" in String(e)
         assert_true(rejected)
@@ -129,7 +129,7 @@ def main() raises:
     rival.release()
     rejected = False
     try:
-        var invalid = FileLock(path, mode=LockMode(3))
+        _ = FileLock(path, mode=LockMode(3))
     except e:
         rejected = "Invalid file lock mode" in String(e)
     assert_true(rejected)

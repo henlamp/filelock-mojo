@@ -2,7 +2,7 @@
 """Bounded concurrent counter and deterministic lost-update control."""
 from std.collections import List, Optional
 from std.ffi import external_call, c_int, CStringSpan
-from std.origin import ImmutAnyOrigin
+from std.origin import ImmAnyOrigin
 from std.os.process import Process
 from std.os.path import exists
 from std.sys import argv
@@ -28,12 +28,12 @@ struct Workers(Movable):
     def spawn(mut self, var executable: String, var args: List[String]) raises:
         # Keep each C string alive; the child calls only execv or _exit.
         var path = executable.as_c_string_span()
-        var pointers = List[Optional[CStringSpan[ImmutAnyOrigin]]](
+        var pointers = List[Optional[CStringSpan[ImmAnyOrigin]]](
             length=len(args) + 2, fill={}
         )
-        pointers[0] = rebind[CStringSpan[ImmutAnyOrigin]](path)
+        pointers[0] = rebind[CStringSpan[ImmAnyOrigin]](path)
         for i in range(len(args)):
-            pointers[i + 1] = rebind[CStringSpan[ImmutAnyOrigin]](
+            pointers[i + 1] = rebind[CStringSpan[ImmAnyOrigin]](
                 args[i].as_c_string_span()
             )
         var pid = external_call["fork", c_int]()
@@ -41,8 +41,10 @@ struct Workers(Movable):
             raise Error("fork failed")
         if pid == 0:
             _ = external_call["execv", c_int](path, pointers.unsafe_ptr())
+            _ = executable^
+            _ = args^
             external_call["_exit", NoneType](c_int(127))
-        self.children.append(Process(child_pid=Int(pid)))
+        self.children.append(Process(child_pid=pid))
 
     def join(mut self, timeout: Float64 = 20) raises:
         for i in range(len(self.children)):

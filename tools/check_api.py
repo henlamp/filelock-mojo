@@ -80,7 +80,7 @@ def snapshot(package):
         }
     )
     return {
-        "compiler": "1.2.0",
+        "compiler": "1.3.0",
         "api_version": "0.2",
         "exports": exports,
         "declarations": {k: sorted(v) for k, v in sorted(declarations.items())},

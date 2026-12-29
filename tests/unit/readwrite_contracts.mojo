@@ -75,7 +75,7 @@ def main() raises:
     assert_true(rejected)
     rejected = False
     try:
-        var invalid = FileLock("")
+        _ = FileLock("")
     except e:
         rejected = e.kind == .invalid_path and e.errno == 0
     assert_true(rejected)
