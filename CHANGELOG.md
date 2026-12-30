@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.1
 
-Mojo 1.3.0, atomic binary writes, bounded binary reads, streaming reader/writer,
+Mojo 1.3.0 and null-pointer handling at the POSIX boundary.
+
+## 0.2.0
+
+Mojo 1.2.0, atomic binary writes, bounded binary reads, streaming reader/writer,
 no-replace publication, optional directory sync and read-only mapped views.
 Open-file-description byte range locks on supported local filesystems.
 Byte limits precede UTF-8 decoding; owner cleanup and forked mappings honor
