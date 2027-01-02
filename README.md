@@ -32,9 +32,11 @@ Use the same lock marker in every cooperating process. Never unlink or replace
 an active marker, or share an owner across threads. Locks are intended for
 trusted local filesystems, not Windows or distributed locking.
 
-Version 0.2.1 targets Mojo 1.3.0 on macOS ARM64 and Linux x86-64.
+Version 0.2.2 targets Mojo 1.3.0 on macOS ARM64 and Linux x86-64.
 
 [API](docs/libraries/filelock-mojo.md) · [Compatibility](docs/COMPATIBILITY.md) ·
 [Tests](docs/VALIDATION.md).
 
 [MIT](LICENSE). Inspired by Python filelock; see [third-party notices](THIRD_PARTY_NOTICES.md).
+
+MAX® and Mojo® are trademarks of Modular, Inc. used under license.

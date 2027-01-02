@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+Clarify upstream attribution and document Modular trademarks.
+
 ## 0.2.1
 
 Mojo 1.3.0 and null-pointer handling at the POSIX boundary.
