@@ -1,20 +1,18 @@
-# filelock-mojo
+# FileLock Mojo
 
-Unix file locks, atomic writes and bounded reads for Mojo. Supports shared and
-exclusive locks, binary streaming, mapped reads and byte-range locks.
+Unix file locks, atomic writes and bounded reads for Mojo on macOS and Linux.
 
 ## Install
 
 ```sh
-pixi init my-project
-cd my-project
-pixi workspace channel add https://repo.prefix.dev/modular-community https://conda.modular.com/max
+pixi init filelock-demo -c https://repo.prefix.dev/modular-community -c https://conda.modular.com/max -c conda-forge
+cd filelock-demo
 pixi add filelock-mojo
 ```
 
-## Example
+## Use
 
-Save as `example.mojo`:
+Save this program as `example.mojo`.
 
 ```mojo
 from filelock_mojo import atomic_write, locked_read
@@ -28,15 +26,12 @@ def main() raises:
 pixi run mojo run example.mojo
 ```
 
-Use the same lock marker in every cooperating process. Never unlink or replace
-an active marker, or share an owner across threads. Locks are intended for
-trusted local filesystems, not Windows or distributed locking.
+Use a stable lock marker in a trusted local directory. Keep the marker file in place while cooperating processes use it.
 
-Version 0.2.2 targets Mojo 1.3.0 on macOS ARM64 and Linux x86-64.
+## More
 
-[API](docs/libraries/filelock-mojo.md) · [Compatibility](docs/COMPATIBILITY.md) ·
-[Tests](docs/VALIDATION.md).
+[Locking and file I/O](docs/libraries/filelock-mojo.md) · [Platforms and limits](docs/COMPATIBILITY.md) · [Tests](docs/VALIDATION.md)
 
-[MIT](LICENSE). Inspired by Python filelock; see [third-party notices](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). Inspired by [Python filelock](https://github.com/tox-dev/filelock). [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 MAX® and Mojo® are trademarks of Modular, Inc. used under license.
